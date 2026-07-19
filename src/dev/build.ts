@@ -3,7 +3,7 @@ import { watch } from "fs/promises";
 import { build } from 'vite';
 import { $ } from 'bun';
 import solidPlugin from '@solidjs/vite-plugin';
-import type { SiteList } from '/types/sitelist';
+import { regionId, siteId, type Region, type Site, type SiteList } from '/types/sitelist';
 
 const PROJECT_ROOT = `${__dirname}/../..`;
 const SITELIST_URL = 'https://jordwest.github.io/news-feed-eradicator-lists/sitelist.json';
@@ -95,9 +95,69 @@ async function buildServiceWorker(): Promise<void> {
 	});
 }
 
+const FACEBOOK_REELS_REGION: Region = {
+	id: regionId('reels'),
+	title: 'Reels',
+	type: 'remove',
+	paths: '*',
+	selectors: ['[aria-label="Reels"]'],
+	blockNavigation: '^/reel/',
+};
+
+const TIKTOK_SITE: Site = {
+	id: siteId('tiktok'),
+	title: 'TikTok',
+	hosts: ['www.tiktok.com'],
+	paths: ['/', '/foryou', '/following'],
+	regions: [
+		{
+			id: regionId('main-feed'),
+			title: 'Main feed',
+			type: 'hide',
+			paths: 'inherit',
+			selectors: [
+				'[data-e2e="recommend-list"]',
+				'[data-e2e="recommend-list-item-container"]',
+			],
+			inject: {
+				mode: 'overlay-fixed',
+				overlayZIndex: 99999999,
+			}
+		},
+		{
+			id: regionId('video-recommendations'),
+			title: 'Recommended videos on video pages',
+			type: 'remove',
+			paths: [{ regexp: '^/@[^/]+/video/' }],
+			selectors: [
+				'[data-e2e="recommend-list"]',
+				'[data-e2e="recommend-list-item-container"]',
+			],
+		}
+	]
+};
+
+function applyLocalSiteListOverrides(siteList: SiteList): SiteList {
+	const facebook = siteList.sites.find(site => site.id === 'facebook');
+	if (facebook && !facebook.regions.some(region => region.id === FACEBOOK_REELS_REGION.id)) {
+		facebook.regions.push(FACEBOOK_REELS_REGION);
+	}
+
+	if (!siteList.sites.some(site => site.id === TIKTOK_SITE.id)) {
+		const youtubeIndex = siteList.sites.findIndex(site => site.id === 'youtube');
+		if (youtubeIndex >= 0) {
+			siteList.sites.splice(youtubeIndex + 1, 0, TIKTOK_SITE);
+		} else {
+			siteList.sites.push(TIKTOK_SITE);
+		}
+	}
+
+	return siteList;
+}
+
 async function fetchSiteList(): Promise<SiteList> {
 	const siteListResponse = await fetch(SITELIST_URL);
-	return await siteListResponse.json();
+	return applyLocalSiteListOverrides(await siteListResponse.json());
 }
 
 async function bundleSiteList(): Promise<void> {
